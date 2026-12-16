@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script type="module">import { injectIntoGlobalHook } from "/@react-refresh";
+injectIntoGlobalHook(window);
+window.$RefreshReg$ = () => {};
+window.$RefreshSig$ = () => (type) => type;</script>
+
+  <script type="module" src="/@vite/client"></script>
+
+<meta charset="UTF-8">
+<title>3D Rubik's Cube Simulator</title>
+<style>
+  :root {
+    --accent:#4fc3f7; --accent2:#b388ff;
+    --card:rgba(255,255,255,.04); --card-border:rgba(255,255,255,.08);
+    --text:#e8ecf4; --muted:#8899aa;
+    /* face colors, driven by JS palette */
+    --cU:#ffffff; --cD:#ffd500; --cF:#009b48;
+    --cB:#0046ad; --cR:#b71234; --cL:#ff5800;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:'Segoe UI', system-ui, sans-serif;
+    background: radial-gradient(ellipse at 30% 20%, #1a1a2e 0%, #0a0a12 70%);
+    color:var(--text); overflow:hidden; display:flex; height:100vh;
+  }
+  #viewport { flex:1; position:relative; }
+
+  #panel {
+    width:370px; padding:22px 20px; overflow-y:auto;
+    background:linear-gradient(165deg, rgba(22,26,44,.94), rgba(10,12,22,.97));
+    backdrop-filter:blur(14px);
+    border-left:1px solid rgba(120,180,255,.14);
+    box-shadow:-24px 0 70px rgba(0,0,0,.55);
+    display:flex; flex-direction:column; gap:14px;
+  }
+  #panel::-webkit-scrollbar { width:6px; }
+  #panel::-webkit-scrollbar-thumb { background:#2a3550; border-radius:3px; }
+
+  h1 {
+    font-size:20px; letter-spacing:3px; text-align:center; font-weight:800;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .subtitle { text-align:center; font-size:10px; color:var(--muted); letter-spacing:2px; margin-top:-8px; }
+
+  .card {
+    background:var(--card); border:1px solid var(--card-border);
+    border-radius:14px; padding:14px;
+  }
+  .card h2 {
+    font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:2px;
+    margin-bottom:10px; display:flex; align-items:center; gap:8px;
+  }
+  .card h2::after { content:''; flex:1; height:1px; background:linear-gradient(90deg,rgba(255,255,255,.12),transparent); }
+
+  #status {
+    display:flex; align-items:center; justify-content:center; gap:10px;
+    padding:11px; border-radius:12px; font-weight:700; letter-spacing:2px; font-size:13px;
+    border:1px solid transparent; transition:all .3s;
+  }
+  #status .dot { width:9px; height:9px; border-radius:50%; animation:pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1; transform:scale(1);} 50%{opacity:.4; transform:scale(.75);} }
+  .st-idle     { background:rgba(60,220,120,.08); border-color:rgba(60,220,120,.3); color:#6fdc8c; }
+  .st-idle .dot{ background:#6fdc8c; }
+  .st-scramble { background:rgba(255,170,80,.08); border-color:rgba(255,170,80,.3); color:#ffb74d; }
+  .st-scramble .dot{ background:#ffb74d; }
+  .st-solving  { background:rgba(80,170,255,.08); border-color:rgba(80,170,255,.3); color:#5cb8ff; }
+  .st-solving .dot{ background:#5cb8ff; }
+  .st-solved   { background:rgba(80,255,160,.08); border-color:rgba(80,255,160,.4); color:#5fffb0;
+                 box-shadow:0 0 24px rgba(80,255,160,.15); }
+  .st-solved .dot{ background:#5fffb0; }
+
+  .btn-row { display:flex; gap:10px; }
+  button {
+    flex:1; padding:13px; font-size:14px; font-weight:700; letter-spacing:1px;
+    border:none; border-radius:12px; cursor:pointer; color:#fff;
+    transition:transform .12s, box-shadow .2s, filter .2s;
+  }
+  #solveBtn { background:linear-gradient(135deg,#0288d1,#4fc3f7); box-shadow:0 4px 20px rgba(2,136,209,.35); }
+  #solveBtn:hover:not(:disabled) { transform:translateY(-2px); box-shadow:0 8px 28px rgba(79,195,247,.5); }
+  #scrambleBtn { background:linear-gradient(135deg,#3a3f55,#565d7a); box-shadow:0 4px 16px rgba(0,0,0,.3); }
+  #scrambleBtn:hover:not(:disabled) { transform:translateY(-2px); filter:brightness(1.15); }
+  button:active:not(:disabled) { transform:translateY(0) scale(.98); }
+  button:disabled { opacity:.3; cursor:not-allowed; box-shadow:none; }
+
+  #progressWrap { background:rgba(0,0,0,.4); border-radius:8px; height:16px; overflow:hidden;
+                  border:1px solid var(--card-border); }
+  #progressBar {
+    height:100%; width:0%; border-radius:8px; transition:width .25s ease;
+    background:linear-gradient(90deg,#0288d1,#4fc3f7,#b388ff);
+    background-size:200% 100%; animation:shimmer 2s linear infinite;
+    box-shadow:0 0 12px rgba(79,195,247,.6);
+  }
+  @keyframes shimmer { 0%{background-position:0% 0;} 100%{background-position:200% 0;} }
+  .progress-label { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:6px; }
+  .progress-label b { color:var(--accent); }
+
+  .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .stat { background:rgba(0,0,0,.25); border:1px solid var(--card-border); border-radius:10px; padding:10px 12px; }
+  .stat .k { font-size:9px; color:var(--muted); text-transform:uppercase; letter-spacing:1.5px; }
+  .stat .v { font-size:19px; font-weight:800; color:var(--accent); margin-top:2px; font-variant-numeric:tabular-nums; }
+  .stat .v small { font-size:11px; color:var(--muted); font-weight:400; }
+
+  .face-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
+  .face-cell {
+    background:rgba(0,0,0,.25); border:1px solid var(--card-border); border-radius:10px;
+    padding:8px 4px; text-align:center; font-size:10px; color:var(--muted); transition:transform .15s;
+  }
+  .face-cell:hover { transform:scale(1.06); }
+  .face-cell b { display:block; font-size:17px; font-weight:800; margin-bottom:2px; transition:color .3s; }
+  .fc-U b{color:var(--cU);} .fc-D b{color:var(--cD);} .fc-F b{color:var(--cF);}
+  .fc-B b{color:var(--cB);} .fc-R b{color:var(--cR);} .fc-L b{color:var(--cL);}
+  .fc-E b,.fc-M b,.fc-S b{color:#90a4ae;}
+
+  /* ---- palette switcher ---- */
+  .palette-row { display:flex; flex-direction:column; gap:7px; }
+  .pal-btn {
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:9px 12px; border-radius:10px; font-size:12px; font-weight:600; letter-spacing:.5px;
+    background:rgba(0,0,0,.25); border:1px solid var(--card-border); color:var(--muted);
+    flex:none; width:100%;
+  }
+  .pal-btn:hover { filter:brightness(1.25); }
+  .pal-btn.active {
+    border-color:var(--accent); color:var(--text);
+    background:rgba(79,195,247,.1); box-shadow:0 0 14px rgba(79,195,247,.18) inset;
+  }
+  .pal-swatches { display:flex; gap:3px; }
+  .pal-swatches i { width:13px; height:13px; border-radius:3px; border:1px solid rgba(0,0,0,.5); }
+
+  .chips {
+    display:flex; flex-wrap:wrap; gap:5px; min-height:26px;
+    background:rgba(0,0,0,.3); border:1px solid var(--card-border);
+    border-radius:10px; padding:8px; max-height:96px; overflow-y:auto;
+  }
+  .chip {
+    padding:3px 8px; border-radius:7px; font-size:11px; font-weight:700;
+    font-family:Consolas,monospace; border:1px solid; animation:chipIn .2s ease;
+  }
+  @keyframes chipIn { from{opacity:0; transform:scale(.6);} to{opacity:1; transform:scale(1);} }
+  .chip.scr { color:#ffb74d; border-color:rgba(255,183,77,.35); background:rgba(255,183,77,.08); }
+  .chip.sol { color:#5cb8ff; border-color:rgba(92,184,255,.35); background:rgba(92,184,255,.08); }
+  .chip.done { opacity:.35; text-decoration:line-through; }
+  .chip-label { font-size:10px; color:var(--muted); letter-spacing:1px; margin:8px 0 5px; text-transform:uppercase; }
+  .chip-label:first-child { margin-top:0; }
+
+  .slider-row { margin-bottom:12px; }
+  .slider-row:last-child { margin-bottom:0; }
+  .slider-head { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-bottom:7px; }
+  .slider-head b { color:var(--accent); font-size:13px; font-variant-numeric:tabular-nums; }
+  input[type=range] {
+    -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:3px;
+    background:linear-gradient(90deg,#0288d1 var(--fill,50%), #2a3550 var(--fill,50%));
+    outline:none; cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance:none; appearance:none; width:18px; height:18px; border-radius:50%;
+    background:radial-gradient(circle at 35% 35%, #fff, #b8e4ff);
+    box-shadow:0 0 12px rgba(79,195,247,.8), 0 2px 6px rgba(0,0,0,.4); border:none; transition:transform .12s;
+  }
+  input[type=range]::-webkit-slider-thumb:hover { transform:scale(1.2); }
+  input[type=range]::-moz-range-thumb {
+    width:18px; height:18px; border-radius:50%; border:none;
+    background:radial-gradient(circle at 35% 35%, #fff, #b8e4ff); box-shadow:0 0 12px rgba(79,195,247,.8);
+  }
+
+  .toggle-row { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--muted); }
+  .switch { position:relative; width:42px; height:22px; }
+  .switch input { opacity:0; width:0; height:0; }
+  .switch .track { position:absolute; inset:0; border-radius:11px; background:#2a3550; transition:.25s; cursor:pointer; }
+  .switch .track::before {
+    content:''; position:absolute; width:16px; height:16px; border-radius:50%;
+    left:3px; top:3px; background:#8899aa; transition:.25s;
+  }
+  .switch input:checked + .track { background:linear-gradient(90deg,#0288d1,#4fc3f7); }
+  .switch input:checked + .track::before { transform:translateX(20px); background:#fff; box-shadow:0 0 8px rgba(79,195,247,.8); }
+
+  #hint { font-size:10px; color:#556; text-align:center; letter-spacing:1px; }
+</style>
+</head>
+<body>
+
+<div id="viewport"></div>
+
+<div id="panel">
+  <h1>RUBIK'S CUBE SIM</h1>
+  <div class="subtitle">WEBGL · REAL-TIME 3D</div>
+
+  <div id="status" class="st-idle"><span class="dot"></span><span id="statusText">READY</span></div>
+
+  <div class="btn-row">
+    <button id="solveBtn">▶&nbsp; SOLVE</button>
+    <button id="scrambleBtn">🔀&nbsp; SCRAMBLE</button>
+  </div>
+
+  <div class="card">
+    <h2>Progress</h2>
+    <div id="progressWrap"><div id="progressBar"></div></div>
+    <div class="progress-label"><span>solve sequence</span><span><b id="stProgress">0%</b> · <span id="stMoves">0 / 0</span></span></div>
+  </div>
+
+  <div class="card">
+    <h2>Statistics</h2>
+    <div class="stat-grid">
+      <div class="stat"><div class="k">Scramble</div><div class="v" id="stScrambleLen">0 <small>moves</small></div></div>
+      <div class="stat"><div class="k">Elapsed</div><div class="v" id="stTime">0.00 <small>s</small></div></div>
+      <div class="stat"><div class="k">Speed</div><div class="v" id="stTps">0.0 <small>mps</small></div></div>
+      <div class="stat"><div class="k">Strategy</div><div class="v" style="font-size:13px; padding-top:4px;">Inverse replay</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Color Scheme</h2>
+    <div class="palette-row" id="paletteRow"></div>
+  </div>
+
+  <div class="card">
+    <h2>Moves per face</h2>
+    <div class="face-grid">
+      <div class="face-cell fc-U"><b id="fU">0</b>U</div><div class="face-cell fc-D"><b id="fD">0</b>D</div><div class="face-cell fc-E"><b id="fE">0</b>E</div>
+      <div class="face-cell fc-R"><b id="fR">0</b>R</div><div class="face-cell fc-L"><b id="fL">0</b>L</div><div class="face-cell fc-M"><b id="fM">0</b>M</div>
+      <div class="face-cell fc-F"><b id="fF">0</b>F</div><div class="face-cell fc-B"><b id="fB">0</b>B</div><div class="face-cell fc-S"><b id="fS">0</b>S</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Sequences</h2>
+    <div class="chip-label">Scramble</div>
+    <div class="chips" id="scrambleChips"></div>
+    <div class="chip-label">Solution</div>
+    <div class="chips" id="solveChips"><span style="font-size:11px;color:#556;">— press SOLVE —</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="slider-row">
+      <div class="slider-head"><span>Solve speed</span><b><span id="speedLbl">6</span> mps</b></div>
+      <input type="range" id="speed" min="1" max="20" value="6">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>Scramble length</span><b><span id="lenLbl">25</span> moves</b></div>
+      <input type="range" id="len" min="5" max="60" value="25">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>Spin speed</span><b><span id="spinLbl">30</span>%</b></div>
+      <input type="range" id="spin" min="0" max="100" value="30">
+    </div>
+    <div class="toggle-row">
+      <span>Auto-rotate</span>
+      <label class="switch"><input type="checkbox" id="autoSpin" checked><span class="track"></span></label>
+    </div>
+  </div>
+
+  <div id="hint">DRAG CUBE TO INSPECT · AUTO-SPIN PAUSES WHILE DRAGGING</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ================= COLOR PALETTES ================= */
+const PALETTES = {
+  oem: {
+    name: 'OEM Classic (1980)',
+    body: 0x08080a, roughness: .38, clearcoat: .55, emissive: .04, stickerScale: .90,
+    colors: { U:0xffffff, D:0xffd500, F:0x009b48, B:0x0046ad, R:0xb71234, L:0xff5800 }
+  },
+  modern: {
+    name: 'Modern Official',
+    body: 0x101014, roughness: .22, clearcoat: 1.0, emissive: .07, stickerScale: 1.0,
+    colors: { U:0xffffff, D:0xffd500, F:0x00a651, B:0x0057b8, R:0xc8102e, L:0xff6b00 }
+  },
+  matte: {
+    name: 'Matte Retro',
+    body: 0x1c1c1e, roughness: .75, clearcoat: .1, emissive: .02, stickerScale: .86,
+    colors: { U:0xf2efe6, D:0xe8c547, F:0x2a9d5c, B:0x2b5f9e, R:0xc1494b, L:0xe07a3f }
+  }
+};
+let currentPalette = 'oem';
+
+/* ================= RENDERER / SCENE ================= */
+const viewport = document.getElementById('viewport');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+camera.position.set(6, 5.5, 8);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputEncoding = THREE.sRGBEncoding;
+viewport.appendChild(renderer.domElement);
+
+/* ================= LIGHTING ================= */
+scene.add(new THREE.HemisphereLight(0x99aaff, 0x332211, 0.45));
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
+keyLight.position.set(6, 10, 7);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.left = -6; keyLight.shadow.camera.right = 6;
+keyLight.shadow.camera.top = 6;   keyLight.shadow.camera.bottom = -6;
+keyLight.shadow.bias = -0.0005;
+scene.add(keyLight);
+const fillLight = new THREE.DirectionalLight(0x6688ff, 0.35);
+fillLight.position.set(-7, -2, -5); scene.add(fillLight);
+const accentCyan = new THREE.PointLight(0x00ccff, 0.55, 40);
+accentCyan.position.set(-6, 4, 6); scene.add(accentCyan);
+const accentWarm = new THREE.PointLight(0xff6633, 0.4, 40);
+accentWarm.position.set(6, -3, -6); scene.add(accentWarm);
+
+/* ================= STARFIELD ================= */
+(function(){
+  const n = 400, pos = new Float32Array(n*3);
+  for (let i=0;i<n;i++){
+    const r = 25+Math.random()*40, th = Math.random()*Math.PI*2, ph = Math.acos(2*Math.random()-1);
+    pos[i*3]=r*Math.sin(ph)*Math.cos(th); pos[i*3+1]=r*Math.cos(ph); pos[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xaaccff,size:.12,transparent:true,opacity:.7})));
+})();
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(12,48), new THREE.ShadowMaterial({opacity:.35}));
+ground.rotation.x = -Math.PI/2; ground.position.y = -2.4; ground.receiveShadow = true;
+scene.add(ground);
+
+/* ================= GEOMETRY ================= */
+function roundedBoxGeometry(w,h,d,r,seg){
+  const g = new THREE.BoxGeometry(w,h,d,seg,seg,seg);
+  const pos = g.attributes.position, hw=w/2-r, hh=h/2-r, hd=d/2-r;
+  const v = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i);
+    c.set(THREE.MathUtils.clamp(v.x,-hw,hw), THREE.MathUtils.clamp(v.y,-hh,hh), THREE.MathUtils.clamp(v.z,-hd,hd));
+    const dir = v.clone().sub(c);
+    if (dir.lengthSq()>0) dir.normalize();
+    pos.setXYZ(i, c.x+dir.x*r, c.y+dir.y*r, c.z+dir.z*r);
+  }
+  g.computeVertexNormals(); return g;
+}
+function roundedRectShape(size, radius){
+  const s = new THREE.Shape(), h = size/2, r = radius;
+  s.moveTo(-h+r,-h);
+  s.lineTo(h-r,-h); s.quadraticCurveTo(h,-h,h,-h+r);
+  s.lineTo(h,h-r);  s.quadraticCurveTo(h,h,h-r,h);
+  s.lineTo(-h+r,h); s.quadraticCurveTo(-h,h,-h,h-r);
+  s.lineTo(-h,-h+r);s.quadraticCurveTo(-h,-h,-h+r,-h);
+  return s;
+}
+const stickerGeo = new THREE.ShapeGeometry(roundedRectShape(0.78, 0.14), 10);
+
+/* ================= MATERIALS / CUBIES ================= */
+const bodyMat = new THREE.MeshStandardMaterial({ color:0x08080a, roughness:.38, metalness:.15 });
+const stickerMats = {};
+for (const k of ['U','D','F','B','R','L'])
+  stickerMats[k] = new THREE.MeshPhysicalMaterial({ color:0xffffff, roughness:.22, metalness:0, clearcoat:1 });
+
+const cubeGroup = new THREE.Group(); scene.add(cubeGroup);
+const cubies = [], stickers = [];
+const cubieGeo = roundedBoxGeometry(0.96,0.96,0.96,0.1,5);
+const FACES = [
+  ['x', 1,'R',[0, Math.PI/2,0]], ['x',-1,'L',[0,-Math.PI/2,0]],
+  ['y', 1,'U',[-Math.PI/2,0,0]], ['y',-1,'D',[ Math.PI/2,0,0]],
+  ['z', 1,'F',[0,0,0]],          ['z',-1,'B',[0, Math.PI,0]],
+];
+for (let x=-1;x<=1;x++) for (let y=-1;y<=1;y++) for (let z=-1;z<=1;z++){
+  if (!x&&!y&&!z) continue;
+  const cubie = new THREE.Mesh(cubieGeo, bodyMat);
+  cubie.position.set(x,y,z); cubie.castShadow = cubie.receiveShadow = true;
+  const coords = {x,y,z};
+  for (const [axis,sign,face,rot] of FACES){
+    if (coords[axis]!==sign) continue;
+    const st = new THREE.Mesh(stickerGeo, stickerMats[face]);
+    st.rotation.set(rot[0],rot[1],rot[2]);
+    st.position[axis] = sign*0.483;
+    st.userData.face = face;
+    cubie.add(st); stickers.push(st);
+  }
+  cubeGroup.add(cubie); cubies.push(cubie);
+}
+
+/* ================= PALETTE APPLICATION ================= */
+const hex = n => '#' + n.toString(16).padStart(6,'0');
+
+function applyPalette(key){
+  currentPalette = key;
+  const p = PALETTES[key];
+
+  bodyMat.color.setHex(p.body);
+  bodyMat.roughness = p.roughness;
+
+  for (const f of ['U','D','F','B','R','L']){
+    const m = stickerMats[f];
+    m.color.setHex(p.colors[f]);
+    m.roughness = p.roughness;
+    m.clearcoat = p.clearcoat;
+    m.emissive = new THREE.Color(p.colors[f]);
+    m.emissiveIntensity = p.emissive;
+    m.needsUpdate = true;
+  }
+  // sticker inset scales the decal within its own plane
+  stickers.forEach(s => s.scale.set(p.stickerScale, p.stickerScale, 1));
+
+  const root = document.documentElement.style;
+  for (const f of ['U','D','F','B','R','L']) root.setProperty('--c'+f, hex(p.colors[f]));
+
+  document.querySelectorAll('.pal-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.key === key));
+}
+
+(function buildPaletteUI(){
+  const row = document.getElementById('paletteRow');
+  Object.entries(PALETTES).forEach(([key,p]) => {
+    const btn = document.createElement('button');
+    btn.className = 'pal-btn'; btn.dataset.key = key;
+    btn.innerHTML = `<span>${p.name}</span><span class="pal-swatches">${
+      ['U','R','F','D','L','B'].map(f => `<i style="background:${hex(p.colors[f])}"></i>`).join('')
+    }</span>`;
+    btn.addEventListener('click', () => applyPalette(key));
+    row.appendChild(btn);
+  });
+})();
+
+/* ================= MOVE ENGINE ================= */
+let queue = [], activeMove = null, pivot = null, moveStart = 0;
+function faceLabel(mv){
+  const map = { x:{1:'R','-1':'L',0:'M'}, y:{1:'U','-1':'D',0:'E'}, z:{1:'F','-1':'B',0:'S'} };
+  return map[mv.axis][mv.layer] + (mv.dir===-1 ? "'" : "");
+}
+function enqueue(moves){ queue.push(...moves); }
+function beginMove(mv){
+  activeMove = mv;
+  pivot = new THREE.Object3D();
+  cubeGroup.add(pivot);
+  cubies.forEach(c => { if (Math.round(c.position[mv.axis])===mv.layer) pivot.attach(c); });
+  moveStart = performance.now();
+}
+function snapCubie(c){
+  c.position.set(Math.round(c.position.x), Math.round(c.position.y), Math.round(c.position.z));
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(c.quaternion), e = m.elements;
+  for (let i=0;i<16;i++) e[i] = Math.round(e[i]);
+  c.quaternion.setFromRotationMatrix(m);
+}
+function finishMove(){
+  const mv = activeMove;
+  pivot.rotation[mv.axis] = mv.dir * Math.PI/2;
+  pivot.updateMatrixWorld(true);
+  [...pivot.children].forEach(c => { cubeGroup.attach(c); snapCubie(c); });
+  cubeGroup.remove(pivot); pivot = null; activeMove = null;
+  onMoveCompleted(mv);
+}
+
+/* ================= SCRAMBLE / SOLVE ================= */
+let scrambleMoves = [], totalMoves = 0, doneMoves = 0, solving = false, solveStartTime = 0, faceCounts = {}, solveChipEls = [];
+
+function randomScramble(n){
+  const moves = []; let prev = null;
+  while (moves.length < n){
+    const mv = { axis:['x','y','z'][Math.floor(Math.random()*3)],
+                 layer:[-1,0,1][Math.floor(Math.random()*3)],
+                 dir: Math.random()<.5?1:-1 };
+    if (prev && mv.axis===prev.axis && mv.layer===prev.layer) continue;
+    moves.push(mv); prev = mv;
+  }
+  return moves;
+}
+function renderChips(el, moves, cls){
+  el.innerHTML = '';
+  return moves.map(m => {
+    const s = document.createElement('span');
+    s.className = 'chip ' + cls; s.textContent = faceLabel(m);
+    el.appendChild(s); return s;
+  });
+}
+function doScramble(){
+  if (activeMove || queue.length) return;
+  const n = parseInt(lenSlider.value, 10);
+  scrambleMoves = randomScramble(n);
+  faceCounts = {}; totalMoves = 0; doneMoves = 0; solving = false;
+  setStatus('SCRAMBLING...', 'st-scramble');
+  document.getElementById('stScrambleLen').innerHTML = n + ' <small>moves</small>';
+  renderChips(document.getElementById('scrambleChips'), scrambleMoves, 'scr');
+  document.getElementById('solveChips').innerHTML = '<span style="font-size:11px;color:#556;">— press SOLVE —</span>';
+  enqueue(scrambleMoves.map(m => ({...m, fast:true})));
+  updateStats(); updateButtons();
+}
+function doSolve(){
+  if (activeMove || queue.length) return;
+  const solveMoves = [...scrambleMoves].reverse().map(m => ({...m, dir:-m.dir}));
+  totalMoves = solveMoves.length; doneMoves = 0; faceCounts = {};
+  solving = true; solveStartTime = performance.now();
+  setStatus('SOLVING...', 'st-solving');
+  solveChipEls = renderChips(document.getElementById('solveChips'), solveMoves, 'sol');
+  enqueue(solveMoves);
+  updateStats(); updateButtons();
+}
+function onMoveCompleted(mv){
+  if (mv.fast){
+    if (!queue.length){ setStatus('SCRAMBLED — PRESS SOLVE','st-idle'); updateButtons(); }
+    return;
+  }
+  doneMoves++;
+  const lbl = faceLabel(mv);
+  faceCounts[lbl.replace("'",'')] = (faceCounts[lbl.replace("'",'')]||0)+1;
+  if (solveChipEls[doneMoves-1]) solveChipEls[doneMoves-1].classList.add('done');
+  updateStats();
+  if (!queue.length && solving){
+    solving = false;
+    setStatus('✔ SOLVED!','st-solved');
+    updateButtons();
+  }
+}
+
+/* ================= UI ================= */
+const statusEl = document.getElementById('status'), statusText = document.getElementById('statusText');
+function setStatus(t, cls){ statusText.textContent = t; statusEl.className = cls; }
+function updateButtons(){
+  const busy = !!(activeMove || queue.length);
+  document.getElementById('solveBtn').disabled = busy;
+  document.getElementById('scrambleBtn').disabled = busy;
+}
+function updateStats(){
+  const pct = totalMoves ? Math.round(100*doneMoves/totalMoves) : 0;
+  document.getElementById('stProgress').textContent = pct + '%';
+  document.getElementById('progressBar').style.width = pct + '%';
+  document.getElementById('stMoves').textContent = doneMoves + ' / ' + totalMoves;
+  for (const f of ['U','D','E','R','L','M','F','B','S'])
+    document.getElementById('f'+f).textContent = faceCounts[f]||0;
+}
+
+document.getElementById('solveBtn').addEventListener('click', doSolve);
+document.getElementById('scrambleBtn').addEventListener('click', doScramble);
+
+const speedSlider = document.getElementById('speed');
+const lenSlider   = document.getElementById('len');
+const spinSlider  = document.getElementById('spin');
+const autoSpinBox = document.getElementById('autoSpin');
+
+function paintSlider(s){
+  s.style.setProperty('--fill', (100*(s.value-s.min)/(s.max-s.min)) + '%');
+}
+speedSlider.addEventListener('input', () => { document.getElementById('speedLbl').textContent = speedSlider.value; paintSlider(speedSlider); });
+lenSlider.addEventListener('input',   () => { document.getElementById('lenLbl').textContent   = lenSlider.value;   paintSlider(lenSlider); });
+lenSlider.addEventListener('change',  () => { if (!activeMove && !queue.length) doScramble(); });
+spinSlider.addEventListener('input',  () => { document.getElementById('spinLbl').textContent  = spinSlider.value;  paintSlider(spinSlider); });
+[speedSlider, lenSlider, spinSlider].forEach(paintSlider);
+
+/* ================= CAMERA DRAG ================= */
+let dragging = false, px = 0, py = 0;
+renderer.domElement.addEventListener('mousedown', e => { dragging = true; px = e.clientX; py = e.clientY; });
+window.addEventListener('mouseup', () => dragging = false);
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  cubeGroup.rotation.y += (e.clientX - px) * 0.008;
+  cubeGroup.rotation.x += (e.clientY - py) * 0.008;
+  px = e.clientX; py = e.clientY;
+});
+
+/* ================= MAIN LOOP ================= */
+function easeInOut(t){ return t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+const clock = new THREE.Clock();
+
+function animate(t){
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+
+  if (!dragging && autoSpinBox.checked){
+    const spinRate = (spinSlider.value/100) * 0.8;
+    cubeGroup.rotation.y += dt * spinRate;
+    cubeGroup.rotation.x += dt * spinRate * 0.3;
+  }
+
+  const time = t*0.001;
+  accentCyan.position.x = Math.cos(time*0.4)*7; accentCyan.position.z = Math.sin(time*0.4)*7;
+  accentWarm.position.x = Math.cos(time*0.3+2)*7; accentWarm.position.z = Math.sin(time*0.3+2)*7;
+
+  if (activeMove){
+    const speed = activeMove.fast ? 8 : parseInt(speedSlider.value,10);
+    const p = Math.min(1, (t - moveStart) / (1000/speed));
+    pivot.rotation[activeMove.axis] = activeMove.dir * Math.PI/2 * easeInOut(p);
+    if (p >= 1) finishMove();
+  } else if (queue.length){
+    beginMove(queue.shift());
+  }
+
+  if (solving){
+    const el = (performance.now() - solveStartTime)/1000;
+    document.getElementById('stTime').innerHTML = el.toFixed(2) + ' <small>s</small>';
+    document.getElementById('stTps').innerHTML = (el>0 ? (doneMoves/el).toFixed(1) : '0.0') + ' <small>mps</small>';
+  }
+
+  renderer.render(scene, camera);
+}
+
+function resize(){
+  const w = viewport.clientWidth, h = viewport.clientHeight;
+  renderer.setSize(w,h); camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ================= BOOT ================= */
+applyPalette('oem');
+doScramble();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

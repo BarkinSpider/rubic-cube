@@ -9,7 +9,8 @@ window.$RefreshSig$ = () => (type) => type;</script>
   <script type="module" src="/@vite/client"></script>
 
 <meta charset="UTF-8">
-<title>3D Rubik's Cube Simulator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3D Rubik's Cube Simulator v1.1.0</title>
 <style>
   :root {
     --accent:#4fc3f7; --accent2:#b388ff;
@@ -24,8 +25,10 @@ window.$RefreshSig$ = () => (type) => type;</script>
     font-family:'Segoe UI', system-ui, sans-serif;
     background: radial-gradient(ellipse at 30% 20%, #1a1a2e 0%, #0a0a12 70%);
     color:var(--text); overflow:hidden; display:flex; height:100vh;
+    -webkit-user-select:none; user-select:none;
   }
   #viewport { flex:1; position:relative; }
+  #viewport canvas { touch-action:none; display:block; }
 
   #panel {
     width:370px; padding:22px 20px; overflow-y:auto;
@@ -186,7 +189,7 @@ window.$RefreshSig$ = () => (type) => type;</script>
 
 <div id="panel">
   <h1>RUBIK'S CUBE SIM</h1>
-  <div class="subtitle">WEBGL · REAL-TIME 3D</div>
+  <div class="subtitle">WEBGL · REAL-TIME 3D · v1.1.0</div>
 
   <div id="status" class="st-idle"><span class="dot"></span><span id="statusText">READY</span></div>
 
@@ -253,7 +256,7 @@ window.$RefreshSig$ = () => (type) => type;</script>
     </div>
   </div>
 
-  <div id="hint">DRAG CUBE TO INSPECT · AUTO-SPIN PAUSES WHILE DRAGGING</div>
+  <div id="hint">DRAG OR TOUCH CUBE TO INSPECT · AUTO-SPIN PAUSES WHILE DRAGGING</div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -558,6 +561,26 @@ window.addEventListener('mousemove', e => {
   cubeGroup.rotation.x += (e.clientY - py) * 0.008;
   px = e.clientX; py = e.clientY;
 });
+
+/* ================= TOUCH DRAG (mobile) ================= */
+renderer.domElement.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (e.touches.length !== 1) return;
+  dragging = true;
+  px = e.touches[0].clientX; py = e.touches[0].clientY;
+}, { passive:false });
+renderer.domElement.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!dragging || e.touches.length !== 1) return;
+  cubeGroup.rotation.y += (e.touches[0].clientX - px) * 0.008;
+  cubeGroup.rotation.x += (e.touches[0].clientY - py) * 0.008;
+  px = e.touches[0].clientX; py = e.touches[0].clientY;
+}, { passive:false });
+renderer.domElement.addEventListener('touchend', e => {
+  e.preventDefault();
+  dragging = false;
+}, { passive:false });
+renderer.domElement.addEventListener('touchcancel', () => { dragging = false; });
 
 /* ================= MAIN LOOP ================= */
 function easeInOut(t){ return t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
